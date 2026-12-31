@@ -60,6 +60,8 @@ class SupabaseAccountsRepository implements AccountsRepository {
     'balance': account.balance,
     'archived': account.archived,
     'sort_order': account.sortOrder,
+    // Sent even when null: the upsert is also how a cleared note is removed.
+    'note': account.note,
   };
 
   Account _toEntity(Map<String, dynamic> json) => Account(
@@ -70,5 +72,6 @@ class SupabaseAccountsRepository implements AccountsRepository {
     balance: (json['balance'] as num?)?.toInt() ?? 0,
     archived: json['archived'] as bool? ?? false,
     sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+    note: json['note'] as String?,
   );
 }

@@ -18,7 +18,16 @@ class Account {
 
   final int sortOrder;
 
-  const Account({
+  /// Optional short reminder, e.g. who owes what. Always trimmed; an empty or
+  /// whitespace-only note is stored as `null`, so «no note» has one shape.
+  final String? note;
+
+  /// Upper bound for [note] in Unicode code points — the unit Postgres
+  /// `char_length` counts in `accounts_note_check`. Not graphemes: one family
+  /// emoji is a single grapheme but five code points.
+  static const noteMaxLength = 40;
+
+  Account({
     required this.id,
     required this.userId,
     required this.name,
@@ -26,14 +35,23 @@ class Account {
     this.balance = 0,
     this.archived = false,
     this.sortOrder = 0,
-  });
+    String? note,
+  }) : note = normalizeNote(note);
 
+  /// Trims [note] and turns an empty result into `null`.
+  static String? normalizeNote(String? note) {
+    final trimmed = note?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// [note]: `null` keeps the current note, an empty or blank string clears it.
   Account copyWith({
     String? name,
     String? currencyCode,
     int? balance,
     bool? archived,
     int? sortOrder,
+    String? note,
   }) => Account(
     id: id,
     userId: userId,
@@ -42,6 +60,7 @@ class Account {
     balance: balance ?? this.balance,
     archived: archived ?? this.archived,
     sortOrder: sortOrder ?? this.sortOrder,
+    note: note ?? this.note,
   );
 
   @override
@@ -53,9 +72,18 @@ class Account {
       other.currencyCode == currencyCode &&
       other.balance == balance &&
       other.archived == archived &&
-      other.sortOrder == sortOrder;
+      other.sortOrder == sortOrder &&
+      other.note == note;
 
   @override
-  int get hashCode =>
-      Object.hash(id, userId, name, currencyCode, balance, archived, sortOrder);
+  int get hashCode => Object.hash(
+    id,
+    userId,
+    name,
+    currencyCode,
+    balance,
+    archived,
+    sortOrder,
+    note,
+  );
 }

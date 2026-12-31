@@ -41,7 +41,7 @@ class _FakeClient extends http.BaseClient {
       );
 }
 
-const _accounts = [
+final _accounts = [
   Account(
     id: 'a1',
     userId: _userId,

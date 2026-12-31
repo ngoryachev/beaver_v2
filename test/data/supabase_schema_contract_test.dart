@@ -110,7 +110,7 @@ void main() {
   group('columns added after the first deploy', () {
     // `CREATE TABLE IF NOT EXISTS` is a no-op on a database that already has
     // the table, so a column added later needs an explicit ALTER too. The
-    // parser below only reads the CREATE TABLE, which is why the ALTER is
+    // parser below merges such ALTERs into the table, so the ALTER is also
     // checked as text — `test/sql/migration_test.sh` is what actually applies
     // the file twice.
     for (final column in const [
@@ -133,6 +133,17 @@ void main() {
         );
       });
     }
+
+    test('accounts.note is added by ALTER only, nullable, length-checked', () {
+      expect(tables['accounts']!.keys, contains('note'));
+      expect(tables['accounts']!['note'], isNot(contains('NOT NULL')));
+      expect(schema, contains('ADD COLUMN IF NOT EXISTS note TEXT'));
+      expect(schema, contains('DROP CONSTRAINT IF EXISTS accounts_note_check'));
+      expect(
+        schema,
+        contains('CHECK (note IS NULL OR char_length(note) <= 40)'),
+      );
+    });
 
     test('the closed sets of planned_ops are restated for a deploy', () {
       for (final constraint in const [
@@ -280,6 +291,17 @@ Map<String, Map<String, String>> _parseTables(String schema) {
   );
   for (final match in pattern.allMatches(schema)) {
     tables[match.group(1)!] = _parseColumns(match.group(2)!);
+  }
+  // Columns added after the first deploy live in `ALTER TABLE ... ADD COLUMN`
+  // only. A column the CREATE TABLE already declares keeps that definition.
+  final added = RegExp(
+    r'ALTER TABLE (\w+)\s+ADD COLUMN IF NOT EXISTS (\w+) ([^;]*);',
+  );
+  for (final match in added.allMatches(schema)) {
+    tables[match.group(1)!]?.putIfAbsent(
+      match.group(2)!,
+      () => '${match.group(2)!} ${match.group(3)!.trim()}',
+    );
   }
   return tables;
 }

@@ -109,6 +109,7 @@ ALTER TABLE user_settings DROP COLUMN forecast_preset;
 ALTER TABLE user_settings DROP COLUMN forecast_custom_date;
 ALTER TABLE user_settings DROP COLUMN accounts_sort;
 ALTER TABLE user_settings DROP COLUMN ops_sort;
+ALTER TABLE accounts DROP COLUMN note;
 INSERT INTO auth.users(id) VALUES ('11111111-1111-1111-1111-111111111111');
 INSERT INTO user_settings(user_id, base_currency)
   VALUES ('11111111-1111-1111-1111-111111111111', 'EUR');
@@ -144,6 +145,14 @@ for column in accounts_sort ops_sort; do
     echo "  ok: мусорный $column отклонён"
   fi
 done
+check "accounts.note появилась на развёрнутой базе" "text|YES" \
+  "$(psql_upgrade -qtAX -c "SELECT data_type || '|' || is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='accounts' AND column_name='note'")"
+if psql_upgrade -v ON_ERROR_STOP=1 -q -c "INSERT INTO accounts(user_id,name,currency_code,note) VALUES ('11111111-1111-1111-1111-111111111111','x','RUB',repeat('x',41))" >/dev/null 2>&1; then
+  echo "  FAIL: accounts.note без CHECK на развёрнутой базе" >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: слишком длинный note отклонён на развёрнутой базе"
+fi
 
 psql_file -v ON_ERROR_STOP=1 -q <<'SQL'
 INSERT INTO auth.users(id) VALUES
@@ -224,7 +233,7 @@ rejects "недопустимый forecast_preset" \
 # Postgres actually used for the inline CHECKs.
 echo "== имена ограничений, которые пересоздаёт миграция"
 for constraint in planned_ops_category_check planned_ops_schedule_check \
-  user_settings_forecast_preset_check; do
+  user_settings_forecast_preset_check accounts_note_check; do
   check "$constraint существует" "1" \
     "$(psql_file -qtAX -c "SELECT count(*) FROM pg_constraint WHERE conname='$constraint'")"
 done
@@ -255,6 +264,25 @@ as_user_fails "нельзя вставить строку другому пол�
 # RETURNING, not the command tag: `psql -qtAX` prints no «UPDATE n» line.
 check "UPDATE чужой строки не задевает ни одной" "0" \
   "$(as_user "$U1" "WITH touched AS (UPDATE accounts SET balance=0 WHERE id='bbbb3333-3333-3333-3333-333333333333' RETURNING 1) SELECT count(*) FROM touched")"
+
+echo "== комментарий к счёту"
+A1=aaaa1111-1111-1111-1111-111111111111
+B3=bbbb3333-3333-3333-3333-333333333333
+check "note из 40 символов принят" "40" \
+  "$(as_user "$U1" "UPDATE accounts SET note=repeat('x',40) WHERE id='$A1' RETURNING char_length(note)")"
+as_user_fails "note из 41 символа отклонён CHECK" "$U1" \
+  "UPDATE accounts SET note=repeat('x',41) WHERE id='$A1'"
+# char_length counts code points: 👨‍👩‍👧 is one grapheme but five code points.
+as_user_fails "note из 41 кодовой точки с эмодзи отклонён" "$U1" \
+  "UPDATE accounts SET note=repeat('x',36) || '👨‍👩‍👧' WHERE id='$A1'"
+check "note из 40 кодовых точек с эмодзи принят" "40" \
+  "$(as_user "$U1" "UPDATE accounts SET note=repeat('x',35) || '👨‍👩‍👧' WHERE id='$A1' RETURNING char_length(note)")"
+check "note = NULL принят" "t" \
+  "$(as_user "$U1" "UPDATE accounts SET note=NULL WHERE id='$A1' RETURNING note IS NULL")"
+check "UPDATE чужого note не задевает ни одной строки" "0" \
+  "$(as_user "$U1" "WITH touched AS (UPDATE accounts SET note='hack' WHERE id='$B3' RETURNING 1) SELECT count(*) FROM touched")"
+check "чужой note не изменился" "t" \
+  "$(psql_file -qtAX -c "SELECT note IS NULL FROM accounts WHERE id='$B3'")"
 
 echo "== transfer()"
 as_user "$U1" "SELECT transfer('aaaa1111-1111-1111-1111-111111111111','aaaa2222-2222-2222-2222-222222222222',10000,100)" >/dev/null

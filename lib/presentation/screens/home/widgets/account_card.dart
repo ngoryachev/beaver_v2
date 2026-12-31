@@ -49,6 +49,7 @@ class AccountCard extends StatelessWidget {
             ? 'Слишком большая сумма'
             : 'Нет курса ${currency.code}',
       if (excluded) 'Не в сценарии',
+      if (account.note != null) account.note!,
     ];
 
     return Opacity(
@@ -66,7 +67,13 @@ class AccountCard extends StatelessWidget {
             ),
           ),
           title: Text(account.name),
-          subtitle: notes.isEmpty ? null : Text(notes.join(' · ')),
+          subtitle: notes.isEmpty
+              ? null
+              : Text(
+                  notes.join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
           trailing: Text(
             formatMoney(account.balance, account.currencyCode),
             style: theme.textTheme.titleMedium?.copyWith(

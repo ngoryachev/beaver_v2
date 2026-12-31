@@ -58,6 +58,10 @@ class AccountsNotifier extends AsyncNotifier<List<Account>> {
   Future<void> setArchived(Account account, {required bool archived}) =>
       save(account.copyWith(archived: archived));
 
+  /// Sets or, with `null` or a blank string, removes the account's note.
+  Future<void> setNote(Account account, String? note) =>
+      save(account.copyWith(note: note ?? ''));
+
   Future<void> delete(String id) async {
     await ref.read(accountsRepositoryProvider).delete(id);
     ref.invalidateSelf();
