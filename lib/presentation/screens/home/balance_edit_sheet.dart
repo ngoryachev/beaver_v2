@@ -47,9 +47,22 @@ class _BalanceEditSheetState extends ConsumerState<BalanceEditSheet> {
   final _noteController = TextEditingController();
   final _noteFocus = FocusNode();
 
-  /// The note write in flight, if any. A balance save waits for it, so the two
-  /// upserts cannot race and the later one cannot undo the other.
-  Future<bool>? _noteWrite;
+  /// Tail of this sheet's account writes (notes and the balance), errors
+  /// swallowed. Each write starts only after the previous one has finished
+  /// and refetched, and builds on the account that one produced, so no upsert
+  /// can land out of order and roll back another's field.
+  Future<void> _writes = Future.value();
+
+  /// The note last committed while its write is still in flight. Writes are
+  /// pessimistic, so without this the line would fall back to the old note for
+  /// the whole round trip and a reopened field would be prefilled with it.
+  bool _notePending = false;
+  String? _pendingNote;
+
+  /// Bumped on each note commit, so only the latest one clears [_notePending].
+  int _noteCommits = 0;
+
+  String? get _shownNote => _notePending ? _pendingNote : _account.note;
 
   /// The account as the provider has it now, so a saved note shows up at once
   /// and a balance save that follows it does not write the stale note back.
@@ -80,8 +93,25 @@ class _BalanceEditSheetState extends ConsumerState<BalanceEditSheet> {
     super.dispose();
   }
 
+  /// Queues [write] behind every earlier write of this sheet and hands it the
+  /// account as it is once those have landed. Read through the container, not
+  /// `ref`, so a write queued just before the sheet closes still finds it.
+  Future<void> _enqueue(
+    Future<void> Function(AccountsNotifier notifier, Account fresh) write,
+  ) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final next = _writes.then(
+      (_) => write(
+        container.read(accountsProvider.notifier),
+        _fresh(container.read(accountsProvider).valueOrNull),
+      ),
+    );
+    _writes = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
   void _startNoteEdit() {
-    final note = _account.note ?? '';
+    final note = _shownNote ?? '';
     _noteController.value = TextEditingValue(
       text: note,
       selection: TextSelection.collapsed(offset: note.length),
@@ -93,15 +123,34 @@ class _BalanceEditSheetState extends ConsumerState<BalanceEditSheet> {
   /// both Enter and focus loss, so the first call wins and the rest are no-ops.
   void _commitNote() {
     if (!_editingNote || !mounted) return;
-    setState(() => _editingNote = false);
-    final account = _account;
     final note = Account.normalizeNote(_noteController.text);
-    if (note == account.note) return;
-    _noteWrite = runWrite(
-      context,
-      () => ref.read(accountsProvider.notifier).setNote(account, note),
-      failureMessage: 'Не удалось сохранить комментарий',
-    );
+    if (note == _shownNote) {
+      setState(() => _editingNote = false);
+      return;
+    }
+    final commit = ++_noteCommits;
+    setState(() {
+      _editingNote = false;
+      _notePending = true;
+      _pendingNote = note;
+    });
+    runWrite(context, () {
+      final write = _enqueue(
+        (notifier, fresh) => notifier.setNote(fresh, note),
+      );
+      // Settle the line as soon as the write itself does — on failure too, so
+      // it does not keep showing an unsaved note behind the SnackBar.
+      write.then(
+        (_) => _settleNote(commit),
+        onError: (_) => _settleNote(commit),
+      );
+      return write;
+    }, failureMessage: 'Не удалось сохранить комментарий');
+  }
+
+  void _settleNote(int commit) {
+    if (!mounted || commit != _noteCommits) return;
+    setState(() => _notePending = false);
   }
 
   int get _decimals => Currency.decimalsOf(_account.currencyCode);
@@ -156,12 +205,10 @@ class _BalanceEditSheetState extends ConsumerState<BalanceEditSheet> {
     // under «Станет», and a note write leaves the balance alone.
     final target = _resultBalance;
     _commitNote();
-    final noteWrite = _noteWrite;
-    if (noteWrite != null) await noteWrite;
-    if (!mounted) return;
+    // Queued behind any note write, so it carries the note that write stored.
     final ok = await runWrite(
       context,
-      () => ref.read(accountsProvider.notifier).setBalance(_account, target),
+      () => _enqueue((notifier, fresh) => notifier.setBalance(fresh, target)),
       failureMessage: 'Не удалось изменить баланс',
     );
     if (!mounted) return;
@@ -263,7 +310,7 @@ class _BalanceEditSheetState extends ConsumerState<BalanceEditSheet> {
   /// The note, or a faint «Комментарий» hint when there is none. Tapping
   /// either opens the field.
   Widget _noteLine(ThemeData theme) {
-    final note = _account.note;
+    final note = _shownNote;
     return Align(
       alignment: Alignment.centerLeft,
       child: InkWell(

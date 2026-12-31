@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beaver_v2/data/in_memory/in_memory_accounts_repository.dart';
 import 'package:beaver_v2/data/in_memory/in_memory_planned_ops_repository.dart';
 import 'package:beaver_v2/data/in_memory/in_memory_rates_repository.dart';
@@ -46,6 +48,23 @@ class _FailingAccountsRepository extends _CountingAccountsRepository {
   Future<void> save(Account account) async {
     saves++;
     throw StateError('offline');
+  }
+}
+
+/// Holds every write until the test releases it, like a slow network does.
+/// The in-memory repository answers at once, which hides the round trip.
+class _SlowAccountsRepository extends _CountingAccountsRepository {
+  final gates = <Completer<void>>[];
+
+  _SlowAccountsRepository(super.seed);
+
+  /// Counted by the parent once released; [gates] counts writes started.
+  @override
+  Future<void> save(Account account) async {
+    final gate = Completer<void>();
+    gates.add(gate);
+    await gate.future;
+    await super.save(account);
   }
 }
 
@@ -205,6 +224,56 @@ void main() {
     // Let the SnackBar time out so no timer outlives the test.
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a slow note write shows the new note and orders later writes', (
+    tester,
+  ) async {
+    final account = _account(note: 'старое');
+    final repository =
+        await _pumpSheet(
+              tester,
+              account,
+              repo: _SlowAccountsRepository([account]),
+            )
+            as _SlowAccountsRepository;
+
+    await _openNote(tester, 'старое');
+    await tester.enterText(_noteField, 'первое');
+    await _submit(tester);
+
+    // Still in flight: the line shows what was typed, not the old note.
+    expect(repository.gates, hasLength(1));
+    expect(find.text('первое'), findsOneWidget);
+    expect(find.text('старое'), findsNothing);
+
+    // Reopened mid-write, the field starts from what was just typed.
+    await _openNote(tester, 'первое');
+    expect(tester.widget<TextField>(_noteField).controller!.text, 'первое');
+    await tester.enterText(_noteField, 'второе');
+    await _submit(tester);
+    await _tapKeys(tester, ['5']);
+    await tester.tap(find.widgetWithText(FilledButton, 'Сохранить'));
+    await tester.pump();
+
+    // The second note and the balance wait for the first note to land.
+    expect(repository.gates, hasLength(1));
+    expect(find.text('второе'), findsOneWidget);
+
+    // Release the writes one at a time; plain pumps, since the «Сохранить»
+    // spinner keeps animating until the balance write lands.
+    for (var i = 0; i < 20; i++) {
+      for (final gate in repository.gates) {
+        if (!gate.isCompleted) gate.complete();
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+
+    expect(repository.saves, 3);
+    final stored = await _stored(repository);
+    expect(stored.note, 'второе');
+    expect(stored.balance, 500);
   });
 
   testWidgets('a tap elsewhere saves the note', (tester) async {
@@ -371,6 +440,30 @@ void main() {
       );
       expect(result.text, 'x' * 38);
       expect(result.selection.baseOffset, 38);
+    });
+
+    test('a paste over a selection in a full field goes in as far as fits', () {
+      final full = TextEditingValue(
+        text: 'x' * 40,
+        selection: const TextSelection(baseOffset: 30, extentOffset: 40),
+      );
+      final pasted = value('${'x' * 30}${'y' * 15}');
+
+      final result = formatter.formatEditUpdate(full, pasted);
+      expect(result.text, '${'x' * 30}${'y' * 10}');
+      expect(result.selection.baseOffset, 40);
+    });
+
+    test('typing in the middle of a full field changes nothing', () {
+      final full = value('a' * 20 + 'b' * 20);
+      final typed = TextEditingValue(
+        text: '${'a' * 20}z${'b' * 20}',
+        selection: const TextSelection.collapsed(offset: 21),
+      );
+
+      final result = formatter.formatEditUpdate(full, typed);
+      expect(result.text, full.text);
+      expect(result.selection.baseOffset, 20);
     });
 
     test('refuses an insertion into a full field', () {
