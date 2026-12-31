@@ -22,7 +22,7 @@ import 'package:intl/date_symbol_data_local.dart';
 /// silent data change the user never asked for.
 const _userId = 'u1';
 
-const _liveAccount = Account(
+final _liveAccount = Account(
   id: 'a2',
   userId: _userId,
   name: 'Карта',
@@ -30,7 +30,7 @@ const _liveAccount = Account(
   balance: 100000,
 );
 
-const _archivedAccount = Account(
+final _archivedAccount = Account(
   id: 'a1',
   userId: _userId,
   name: 'Старая карта',
@@ -128,7 +128,7 @@ void main() {
     testWidgets('stays selected and is marked as archived', (tester) async {
       await _pumpEditor(
         tester,
-        accounts: const [_archivedAccount, _liveAccount],
+        accounts: [_archivedAccount, _liveAccount],
         op: _op(accountId: 'a1'),
       );
 
@@ -140,7 +140,7 @@ void main() {
     testWidgets('survives a save instead of being dropped', (tester) async {
       final ops = await _pumpEditor(
         tester,
-        accounts: const [_archivedAccount, _liveAccount],
+        accounts: [_archivedAccount, _liveAccount],
         op: _op(accountId: 'a1'),
       );
 
@@ -159,7 +159,7 @@ void main() {
     testWidgets('falls back to «Любой»', (tester) async {
       await _pumpEditor(
         tester,
-        accounts: const [_liveAccount],
+        accounts: [_liveAccount],
         op: _op(accountId: 'gone'),
       );
 
@@ -171,7 +171,7 @@ void main() {
     ) async {
       final ops = await _pumpEditor(
         tester,
-        accounts: const [_liveAccount],
+        accounts: [_liveAccount],
         op: _op(accountId: 'gone'),
       );
 
@@ -190,7 +190,7 @@ void main() {
     testWidgets('stays selected', (tester) async {
       await _pumpEditor(
         tester,
-        accounts: const [_liveAccount],
+        accounts: [_liveAccount],
         op: _op(currencyCode: 'PLN'),
       );
 
@@ -204,7 +204,7 @@ void main() {
       // dropdown item separately would mismatch and assert.
       await _pumpEditor(
         tester,
-        accounts: const [_liveAccount],
+        accounts: [_liveAccount],
         op: _op(currencyCode: 'pln'),
       );
 
@@ -215,7 +215,7 @@ void main() {
     testWidgets('survives a save', (tester) async {
       final ops = await _pumpEditor(
         tester,
-        accounts: const [_liveAccount],
+        accounts: [_liveAccount],
         op: _op(currencyCode: 'PLN'),
       );
 

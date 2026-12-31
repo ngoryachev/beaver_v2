@@ -37,7 +37,7 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
       overrides: [
         currentUserIdProvider.overrideWithValue(_userId),
         accountsRepositoryProvider.overrideWithValue(
-          InMemoryAccountsRepository(const [
+          InMemoryAccountsRepository([
             Account(
               id: 'a1',
               userId: _userId,

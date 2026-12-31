@@ -21,6 +21,8 @@ void main() {
   ).readAsStringSync();
 
   final tables = _parseTables(schema);
+  // What a fresh install gets from the CREATE TABLEs alone, before any ALTER.
+  final created = _parseTables(schema, withAlters: false);
 
   group('the migration declares the tables the app uses', () {
     for (final name in const [
@@ -110,9 +112,9 @@ void main() {
   group('columns added after the first deploy', () {
     // `CREATE TABLE IF NOT EXISTS` is a no-op on a database that already has
     // the table, so a column added later needs an explicit ALTER too. The
-    // parser below only reads the CREATE TABLE, which is why the ALTER is
-    // checked as text — `test/sql/migration_test.sh` is what actually applies
-    // the file twice.
+    // declaration is checked against the CREATE TABLE alone and the ALTER as
+    // text — `test/sql/migration_test.sh` is what actually applies the file
+    // twice.
     for (final column in const [
       'forecast_preset',
       'forecast_custom_date',
@@ -120,7 +122,7 @@ void main() {
       'ops_sort',
     ]) {
       test('user_settings declares $column', () {
-        expect(tables['user_settings']!.keys, contains(column));
+        expect(created['user_settings']!.keys, contains(column));
       });
 
       test('user_settings backfills $column on a deployed database', () {
@@ -133,6 +135,17 @@ void main() {
         );
       });
     }
+
+    test('accounts.note is added by ALTER only, nullable, length-checked', () {
+      expect(tables['accounts']!.keys, contains('note'));
+      expect(tables['accounts']!['note'], isNot(contains('NOT NULL')));
+      expect(schema, contains('ADD COLUMN IF NOT EXISTS note TEXT'));
+      expect(schema, contains('DROP CONSTRAINT IF EXISTS accounts_note_check'));
+      expect(
+        schema,
+        contains('CHECK (note IS NULL OR char_length(note) <= 40)'),
+      );
+    });
 
     test('the closed sets of planned_ops are restated for a deploy', () {
       for (final constraint in const [
@@ -272,7 +285,13 @@ void main() {
 
 /// Maps each `CREATE TABLE` to its columns, keeping each column's raw
 /// definition so the references and defaults can be inspected.
-Map<String, Map<String, String>> _parseTables(String schema) {
+///
+/// With [withAlters], columns that exist only in a later
+/// `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` are merged in as well.
+Map<String, Map<String, String>> _parseTables(
+  String schema, {
+  bool withAlters = true,
+}) {
   final tables = <String, Map<String, String>>{};
   final pattern = RegExp(
     r'CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);',
@@ -280,6 +299,18 @@ Map<String, Map<String, String>> _parseTables(String schema) {
   );
   for (final match in pattern.allMatches(schema)) {
     tables[match.group(1)!] = _parseColumns(match.group(2)!);
+  }
+  if (!withAlters) return tables;
+  // Columns added after the first deploy live in `ALTER TABLE ... ADD COLUMN`
+  // only. A column the CREATE TABLE already declares keeps that definition.
+  final added = RegExp(
+    r'ALTER TABLE (\w+)\s+ADD COLUMN IF NOT EXISTS (\w+) ([^;]*);',
+  );
+  for (final match in added.allMatches(schema)) {
+    tables[match.group(1)!]?.putIfAbsent(
+      match.group(2)!,
+      () => '${match.group(2)!} ${match.group(3)!.trim()}',
+    );
   }
   return tables;
 }

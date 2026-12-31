@@ -51,7 +51,7 @@ Future<InMemoryRatesRepository> _pumpSettings(WidgetTester tester) async {
       overrides: [
         currentUserIdProvider.overrideWithValue(_userId),
         accountsRepositoryProvider.overrideWithValue(
-          InMemoryAccountsRepository(const [
+          InMemoryAccountsRepository([
             Account(
               id: 'a1',
               userId: _userId,

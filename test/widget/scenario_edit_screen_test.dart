@@ -31,7 +31,7 @@ final _default = Scenario(
   isDefault: true,
 );
 
-const _card = Account(
+final _card = Account(
   id: 'a1',
   userId: _userId,
   name: 'Карта',
@@ -39,7 +39,7 @@ const _card = Account(
   balance: 100000,
 );
 
-const _savings = Account(
+final _savings = Account(
   id: 'a2',
   userId: _userId,
   name: 'Копилка',
@@ -74,7 +74,7 @@ Future<ProviderContainer> _pumpEditor(
     overrides: [
       currentUserIdProvider.overrideWithValue(_userId),
       accountsRepositoryProvider.overrideWithValue(
-        InMemoryAccountsRepository(const [_card, _savings]),
+        InMemoryAccountsRepository([_card, _savings]),
       ),
       plannedOpsRepositoryProvider.overrideWithValue(
         InMemoryPlannedOpsRepository([_rent]),

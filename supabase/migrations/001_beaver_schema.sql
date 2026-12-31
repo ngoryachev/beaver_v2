@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS accounts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A short reminder on the account («who owes me what»). The CREATE TABLE above
+-- is a no-op on a deployed database, so the column is added separately.
+-- char_length counts code points; the app enforces the same limit.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS note TEXT;            -- nullable, no DEFAULT; NULL = no note
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_note_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_note_check
+  CHECK (note IS NULL OR char_length(note) <= 40);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);
 CREATE INDEX IF NOT EXISTS idx_accounts_user_order ON accounts(user_id, sort_order);
 

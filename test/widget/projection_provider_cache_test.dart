@@ -34,7 +34,7 @@ void main() {
           currentUserIdProvider.overrideWithValue(_userId),
           accountsRepositoryProvider.overrideWithValue(
             InMemoryAccountsRepository([
-              const Account(
+              Account(
                 id: 'a1',
                 userId: _userId,
                 name: 'Карта',
